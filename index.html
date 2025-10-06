@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Hello, World!</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+      <h1 class="title">Hello World! </h1>
+      <p id="currentTime"></p>
+      <script src="script.js"></script>
+  </body>
+</html><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Borgy's Rhino Run</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'VT323', monospace;
+            background-color: #1a052a;
+            color: #fff;
+            overflow: hidden;
+        }
+        .font-press-start {
+            font-family: 'Press Start 2P', cursive;
+        }
+        .text-glow {
+            text-shadow: 0 0 5px #fff, 0 0 10px #fff, 0 0 20px #ff00ff, 0 0 30px #ff00ff, 0 0 40px #ff00ff;
+        }
+        canvas {
+            background: linear-gradient(to bottom, #2c0b4d, #4f1885, #f76e5d, #f9c784);
+            display: block;
+            border-radius: 0.5rem;
+            box-shadow: 0 0 20px rgba(255, 105, 180, 0.5);
+        }
+        .game-ui {
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.7);
+        }
+        .modal-bg {
+            background-color: rgba(0, 0, 0, 0.7);
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center h-screen">
+
+    <div class="w-full max-w-4xl p-4 text-center">
+        <!-- Game Title and UI -->
+        <div class="game-ui mb-2 flex justify-between items-center text-2xl md:text-3xl">
+            <h1 class="font-press-start text-lg md:text-2xl text-glow">Borgy's Rhino Run</h1>
+            <div id="score-container" class="hidden">
+                <span>SCORE: </span><span id="scoreEl">0</span>
+            </div>
+        </div>
+
+        <!-- Game Canvas -->
+        <div class="relative">
+            <canvas id="gameCanvas"></canvas>
+
+            <!-- Start/Game Over Modal -->
+            <div id="modalEl" class="absolute inset-0 flex items-center justify-center flex-col modal-bg rounded-lg">
+                <h2 id="modalTitle" class="font-press-start text-4xl text-glow">BORGY</h2>
+                <p id="modalSubtitle" class="text-xl mt-4 mb-8">Help Borgy and his rhino collect coins!</p>
+                <div id="finalScoreContainer" class="hidden text-3xl mb-4">
+                    <p>SCORE: <span id="finalScoreEl">0</span></p>
+                </div>
+                <button id="startGameBtn" class="font-press-start bg-pink-500 hover:bg-pink-600 text-white font-bold py-3 px-6 rounded-lg text-2xl transition duration-300 transform hover:scale-105 shadow-lg">
+                    Start Game
+                </button>
+            </div>
+        </div>
+        <p class="mt-4 text-lg">Press <span class="font-bold text-yellow-300">Spacebar</span> or <span class="font-bold text-yellow-300">Tap</span> to Jump</p>
+    </div>
+
+    <script>
+        // DOM Elements
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('scoreEl');
+        const scoreContainer = document.getElementById('score-container');
+        
+        const modalEl = document.getElementById('modalEl');
+        const startGameBtn = document.getElementById('startGameBtn');
+        const finalScoreEl = document.getElementById('finalScoreEl');
+        const finalScoreContainer = document.getElementById('finalScoreContainer');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalSubtitle = document.getElementById('modalSubtitle');
+
+        // Canvas setup
+        let canvasWidth = 800;
+        let canvasHeight = 450;
+        
+        function resizeCanvas() {
+            const container = canvas.parentElement.parentElement;
+            const containerWidth = container.clientWidth - 32; // padding
+            const aspectRatio = 16 / 9;
+            
+            canvasWidth = containerWidth;
+            canvasHeight = containerWidth / aspectRatio;
+            
+            if (canvasHeight > window.innerHeight * 0.7) {
+                canvasHeight = window.innerHeight * 0.7;
+                canvasWidth = canvasHeight * aspectRatio;
+            }
+
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+        }
+
+        // Game Variables
+        let player, obstacles, coins, particles, backgroundLines;
+        let score = 0;
+        let gameSpeed = 5;
+        let baseGameSpeed = 5;
+        let spawnTimer = 0;
+        let isGameOver = true;
+        
+        const gravity = 0.5;
+
+        // Player Class
+        class Player {
+            constructor() {
+                this.width = canvasWidth * 0.12; // Made character slightly larger for details
+                this.height = canvasHeight * 0.18;
+                this.x = this.width;
+                this.y = canvas.height - this.height * 1.5;
+                this.velocityY = 0;
+                this.jumpPower = -12;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+
+                // --- Rhino ---
+                // Body
+                ctx.fillStyle = '#94a3b8';
+                ctx.beginPath();
+                ctx.moveTo(0, this.height * 0.4);
+                ctx.lineTo(this.width * 0.9, this.height * 0.4);
+                ctx.bezierCurveTo(this.width, this.height * 0.4, this.width, this.height, this.width * 0.5, this.height);
+                ctx.lineTo(0, this.height);
+                ctx.closePath();
+                ctx.fill();
+                // Horn
+                ctx.fillStyle = '#fde047';
+                ctx.beginPath();
+                ctx.moveTo(this.width * 0.9, this.height * 0.45);
+                ctx.lineTo(this.width * 1.05, this.height * 0.6);
+                ctx.lineTo(this.width * 0.9, this.height * 0.6);
+                ctx.fill();
+                // Eye
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(this.width * 0.85, this.height * 0.55, 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // --- Borgy ---
+                const borgyX = this.width * 0.35;
+                const borgyY = this.height * 0.3;
+                
+                // Hoodie
+                ctx.fillStyle = '#f1f5f9';
+                ctx.beginPath();
+                ctx.moveTo(borgyX - this.width * 0.1, borgyY + this.height * 0.05);
+                ctx.lineTo(borgyX + this.width * 0.4, borgyY + this.height * 0.05);
+                ctx.lineTo(borgyX + this.width * 0.4, borgyY + this.height * 0.45);
+                ctx.lineTo(borgyX - this.width * 0.1, borgyY + this.height * 0.45);
+                ctx.closePath();
+                ctx.fill();
+
+                // Head
+                ctx.fillStyle = '#e27b2d';
+                ctx.beginPath();
+                ctx.arc(borgyX + this.width * 0.15, borgyY, this.height * 0.25, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Muzzle
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.ellipse(borgyX + this.width * 0.15, borgyY + this.height * 0.05, this.height * 0.2, this.height * 0.15, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Eyes
+                ctx.fillStyle = '#27a2a2';
+                ctx.beginPath();
+                ctx.arc(borgyX + this.width * 0.05, borgyY, this.height * 0.06, 0, Math.PI * 2);
+                ctx.arc(borgyX + this.width * 0.25, borgyY, this.height * 0.06, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Nose
+                ctx.fillStyle = '#27272a';
+                ctx.beginPath();
+                ctx.arc(borgyX + this.width * 0.15, borgyY + this.height * 0.05, this.height * 0.05, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Smile
+                ctx.strokeStyle = '#27272a';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(borgyX + this.width * 0.15, borgyY + this.height * 0.1, this.height * 0.08, 0.2 * Math.PI, 0.8 * Math.PI);
+                ctx.stroke();
+
+                // Beanie
+                ctx.fillStyle = '#14b8a6';
+                ctx.beginPath();
+                ctx.arc(borgyX + this.width * 0.15, borgyY - this.height * 0.1, this.height * 0.22, 0, Math.PI * 2);
+                ctx.fill();
+                // Beanie Rim
+                ctx.fillStyle = '#0f766e';
+                ctx.fillRect(borgyX - this.width * 0.1, borgyY - this.height * 0.18, this.width * 0.5, this.height*0.1);
+                 // Beanie Text
+                ctx.fillStyle = 'white';
+                ctx.font = `bold ${this.height * 0.07}px "Press Start 2P"`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText("BORGY", borgyX + this.width * 0.15, borgyY - this.height * 0.13);
+                
+                ctx.restore();
+            }
+
+            update() {
+                this.draw();
+                this.velocityY += gravity;
+                this.y += this.velocityY;
+
+                const groundPosition = canvas.height - this.height * 1.5;
+                if (this.y > groundPosition) {
+                    this.y = groundPosition;
+                    this.velocityY = 0;
+                }
+            }
+            
+            jump() {
+                const groundPosition = canvas.height - this.height * 1.5;
+                if (this.y === groundPosition) {
+                    this.velocityY = this.jumpPower;
+                }
+            }
+        }
+
+        // Obstacle Class
+        class Obstacle {
+            constructor() {
+                this.width = Math.random() * (canvasWidth * 0.08 - canvasWidth * 0.03) + canvasWidth * 0.03;
+                this.height = Math.random() * (canvasHeight * 0.2 - canvasHeight * 0.05) + canvasHeight * 0.05;
+                this.x = canvas.width;
+                this.y = canvas.height - this.height - (canvasHeight * 0.1);
+            }
+            
+            draw() {
+                ctx.fillStyle = '#ec4899';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                ctx.strokeStyle = '#f9a8d4';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(this.x, this.y, this.width, this.height);
+            }
+            
+            update() {
+                this.draw();
+                this.x -= gameSpeed;
+            }
+        }
+        
+        // Coin Class
+        class Coin {
+            constructor() {
+                this.radius = canvasWidth * 0.02;
+                this.x = canvas.width + this.radius;
+                const jumpHeight = Math.abs(new Player().jumpPower * 20);
+                this.y = canvas.height - (canvasHeight * 0.1) - (Math.random() * jumpHeight * 0.8);
+            }
+            
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = '#facc15';
+                ctx.fill();
+                ctx.fillStyle = '#ca8a04';
+                ctx.font = `${this.radius * 1.2}px 'Press Start 2P'`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('$', this.x, this.y + 2);
+            }
+            
+            update() {
+                this.draw();
+                this.x -= gameSpeed;
+            }
+        }
+
+        // Particle Class (for coin collection)
+        class Particle {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = Math.random() * 3 + 1;
+                this.color = `hsl(${Math.random() * 50 + 40}, 100%, 50%)`;
+                this.velocity = {
+                    x: (Math.random() - 0.5) * 4,
+                    y: (Math.random() - 0.5) * 4
+                };
+                this.alpha = 1;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.restore();
+            }
+
+            update() {
+                this.draw();
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.alpha -= 0.03;
+            }
+        }
+
+        // Background Line Class
+        class BackgroundLine {
+            constructor() {
+                this.x = 0;
+                this.y = Math.random() * canvas.height;
+                this.width = canvas.width;
+                this.height = Math.random() * 2 + 1;
+                this.speed = Math.random() * 1 + 0.5;
+                this.color = `rgba(236, 72, 153, ${Math.random() * 0.5 + 0.1})`;
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(0, this.y, this.width, this.height);
+            }
+        }
+
+        // Game Initialization
+        function init() {
+            resizeCanvas();
+            isGameOver = false;
+            score = 0;
+            gameSpeed = baseGameSpeed;
+            scoreEl.textContent = score;
+            player = new Player();
+            obstacles = [];
+            coins = [];
+            particles = [];
+            backgroundLines = [];
+            for(let i=0; i<30; i++) {
+                backgroundLines.push(new BackgroundLine());
+            }
+
+            modalEl.classList.add('hidden');
+            scoreContainer.classList.remove('hidden');
+            animate();
+        }
+        
+        // Spawning logic
+        function handleSpawns() {
+            spawnTimer++;
+            const spawnInterval = Math.max(30, 150 - gameSpeed * 5);
+
+            if (spawnTimer > spawnInterval) {
+                if (Math.random() < 0.7) {
+                    obstacles.push(new Obstacle());
+                } else if (coins.length < 5) {
+                    coins.push(new Coin());
+                }
+                spawnTimer = 0;
+            }
+        }
+
+        // Collision Detection
+        function handleCollisions() {
+            // Obstacle collision
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                if (
+                    player.x < obs.x + obs.width &&
+                    player.x + player.width > obs.x &&
+                    player.y < obs.y + obs.height &&
+                    player.y + player.height > obs.y
+                ) {
+                    isGameOver = true;
+                }
+            }
+
+            // Coin collision
+            for (let i = coins.length - 1; i >= 0; i--) {
+                const coin = coins[i];
+                const dist = Math.hypot(player.x + player.width / 2 - coin.x, player.y + player.height / 2 - coin.y);
+                if (dist - coin.radius - (player.width + player.height) / 4 < 1) {
+                    score += 100;
+                    scoreEl.textContent = score;
+                    for (let j = 0; j < 10; j++) {
+                        particles.push(new Particle(coin.x, coin.y));
+                    }
+                    coins.splice(i, 1);
+                }
+            }
+        }
+
+        function drawSunAndGround() {
+             // Sun
+            ctx.fillStyle = 'rgba(253, 224, 71, 0.8)';
+            ctx.beginPath();
+            ctx.arc(canvas.width / 2, canvas.height * 0.3, canvas.width * 0.15, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ground
+            ctx.fillStyle = '#4a044e';
+            ctx.fillRect(0, canvas.height - (canvasHeight * 0.1), canvas.width, canvasHeight * 0.1);
+        }
+
+        // Animation Loop
+        function animate() {
+            if (isGameOver) {
+                // Show game over screen
+                finalScoreEl.textContent = score;
+                finalScoreContainer.classList.remove('hidden');
+                modalTitle.textContent = 'Game Over';
+                modalSubtitle.classList.add('hidden');
+                startGameBtn.textContent = 'Restart';
+                modalEl.classList.remove('hidden');
+                scoreContainer.classList.add('hidden');
+                return;
+            }
+            
+            requestAnimationFrame(animate);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw background elements
+            backgroundLines.forEach(line => line.draw());
+            drawSunAndGround();
+            
+            // Update and remove off-screen items
+            obstacles = obstacles.filter(obs => obs.x + obs.width > 0);
+            coins = coins.filter(coin => coin.x + coin.radius > 0);
+            particles = particles.filter(p => p.alpha > 0);
+
+            // Update game objects
+            player.update();
+            obstacles.forEach(obs => obs.update());
+            coins.forEach(coin => coin.update());
+            particles.forEach(p => p.update());
+            
+            // Handle game logic
+            handleSpawns();
+            handleCollisions();
+            
+            // Increase score and speed
+            score++;
+            scoreEl.textContent = score;
+            gameSpeed += 0.001;
+        }
+
+        // Event Listeners
+        startGameBtn.addEventListener('click', init);
+        
+        function handleJump(e) {
+            if (!isGameOver) {
+                e.preventDefault();
+                player.jump();
+            }
+        }
+        
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                if (isGameOver) {
+                   init();
+                } else {
+                   handleJump(e);
+                }
+            }
+        });
+
+        canvas.addEventListener('touchstart', handleJump);
+        canvas.addEventListener('mousedown', handleJump);
+        window.addEventListener('resize', resizeCanvas);
+        
+        // Initial setup on page load
+        resizeCanvas();
+    </script>
+</body>
+</html>
+
+
